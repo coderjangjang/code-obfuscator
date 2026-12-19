@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-Language Code Obfuscator</title>
+<style>
+:root{--bg:#000;--panel:#0d0d0d;--line:#2a2a2a;--text:#eee;--dim:#888;--white:#fff;--accent:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:'SF Mono',Consolas,'Courier New',monospace;height:100vh;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.topbar label{font-size:11px;color:var(--dim)}
+select,button{background:#111;color:var(--text);border:1px solid var(--line);padding:7px 10px;font-family:inherit;font-size:12px;cursor:pointer;border-radius:3px}
+select:hover,button:hover{border-color:var(--white)}
+button.primary{background:var(--white);color:#000;font-weight:600}
+button.primary:hover{background:#ddd}
+.grp{display:flex;align-items:center;gap:6px}
+.spacer{flex:1}
+.main{flex:1;display:flex;min-height:0}
+.pane{flex:1;display:flex;flex-direction:column;min-width:0}
+.pane+.pane{border-left:1px solid var(--line)}
+.pane-head{padding:7px 12px;font-size:11px;color:var(--dim);border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+textarea,pre{flex:1;margin:0;padding:14px;background:#000;color:#eee;border:none;font-family:inherit;font-size:12.5px;line-height:1.6;resize:none;outline:none;overflow:auto;white-space:pre}
+textarea{white-space:pre-wrap}
+.statusbar{padding:8px 14px;background:var(--panel);border-top:1px solid var(--line);font-size:11px;color:var(--dim);display:flex;gap:22px;flex-wrap:wrap}
+.statusbar b{color:var(--text)}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:3px;padding:1px 6px;margin-right:4px;color:var(--text)}
+.ln-changed{background:rgba(255,255,255,.14)}
+.ln-added{background:rgba(255,255,255,.26)}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="grp"><label>언어</label>
+    <select id="lang">
+      <option value="lua">Lua</option>
+      <option value="luau">Luau (Roblox)</option>
+      <option value="cpp">C++</option>
+      <option value="csharp">C#</option>
+      <option value="python">Python</option>
+    </select>
+  </div>
+  <div class="grp"><label>강도</label>
+    <select id="level">
+      <option value="low">낮음</option>
+      <option value="mid" selected>중간</option>
+      <option value="high">높음</option>
+    </select>
+  </div>
+  <div class="grp"><label>문자열 인코딩</label>
+    <select id="encMethod">
+      <option value="charcode">문자 코드 배열</option>
+      <option value="xor">XOR 키</option>
+      <option value="base64">Base64</option>
+    </select>
+  </div>
+  <button id="sampleBtn">샘플 불러오기</button>
+  <div class="spacer"></div>
+  <label class="grp" style="font-size:11px;color:var(--dim)"><input type="checkbox" id="diffToggle" checked> Diff 하이라이트</label>
+  <button id="runBtn" class="primary">▶ 난독화 실행</button>
+  <button id="copyBtn">복사</button>
+  <button id="downloadBtn">다운로드</button>
+  <button id="mapBtn">매핑 다운로드</button>
+</div>
+<div class="main">
+  <div class="pane">
+    <div class="pane-head"><span>원본 코드</span><span id="inSize">0 B</span></div>
+    <textarea id="input" spellcheck="false" placeholder="코드를 입력하거나 샘플을 불러오세요"></textarea>
+  </div>
+  <div class="pane">
+    <div class="pane-head"><span>난독화 결과</span><span id="outSize">0 B</span></div>
+    <pre id="output"></pre>
+  </div>
+</div>
+<div class="statusbar">
+  <span>용량 변화: <b id="sizeDiff">-</b></span>
+  <span>적용 기법: <span id="techniques"><span class="dim">-</span></span></span>
+</div>
+
+<script>
+/*
+ ________  ________  ________ ___  ___  ________  ________  ________  _________  ________  ________     
+|\   __  \|\   __  \|\  _____\\  \|\  \|\   ____\|\   ____\|\   __  \|\___   ___\\   __  \|\   __  \    
+\ \  \|\  \ \  \|\ /\ \  \__/\ \  \\\  \ \  \___|\ \  \___|\ \  \|\  \|___ \  \_\ \  \|\  \ \  \|\  \   
+ \ \  \\\  \ \   __  \ \   __\\ \  \\\  \ \_____  \ \  \    \ \   __  \   \ \  \ \ \  \\\  \ \   _  _\  
+  \ \  \\\  \ \  \|\  \ \  \_| \ \  \\\  \|____|\  \ \  \____\ \  \ \  \   \ \  \ \ \  \\\  \ \  \\  \| 
+   \ \_______\ \_______\ \__\   \ \_______\____\_\  \ \_______\ \__\ \__\   \ \__\ \ \_______\ \__\\ _\ 
+    \|_______|\|_______|\|__|    \|_______|\_________\|_______|\|__|\|__|    \|__|  \|_______|\|__|\|__|
+                                          \|_________|                                                  
+
+												by. jangjang
+*/
+
+/* ---------- 샘플 코드 ---------- */
+const SAMPLES = {
+lua: `-- 간단한 계산기 샘플
+local function add(a, b)
+  -- 두 수를 더한다
+  return a + b
+end
+
+local userName = "World"
+local greeting = "Hello, " .. userName .. "!"
+print(greeting)
+print(add(10, 20))`,
+luau: `-- Roblox Luau 샘플 (타입 어노테이션 포함)
+local function damage(target: Instance, amount: number): nil
+  local hum = target:FindFirstChild("Humanoid")
+  if hum then
+    hum.Health -= amount
+  end
+end
+
+local player = game.Players.LocalPlayer
+local char = player.Character
+local msg: string = "Loaded!"
+print(msg)
+damage(workspace.Dummy, 25)`,
+cpp: `#include <iostream>
+#include <string>
+using namespace std;
+
+// 두 정수를 더하는 함수
+int add(int a, int b) {
+  return a + b;
+}
+
+int main() {
+  string message = "Hello, World!";
+  cout << message << endl;
+  cout << add(10, 20) << endl;
+  return 0;
+}`,
+csharp: `using System;
+
+class Program
+{
+    // 두 정수를 더하는 함수
+    static int Add(int a, int b)
+    {
+        return a + b;
+    }
+
+    static void Main()
+    {
+        string message = "Hello, World!";
+        Console.WriteLine(message);
+        Console.WriteLine(Add(10, 20));
+    }
+}`,
+python: `# 간단한 계산기 샘플
+def add(a, b):
+    # 두 수를 더한다
+    return a + b
+
+def main():
+    user_name = "World"
+    greeting = "Hello, " + user_name + "!"
+    print(greeting)
+    print(add(10, 20))
+
+main()`
+};
+
+/* ---------- 언어별 설정 ---------- */
+const KEYWORDS = {
+lua: ["and","break","do","else","elseif","end","false","for","function","goto","if","in","local","nil","not","or","repeat","return","then","true","until","while","self","print","string","table","math","pairs","ipairs","tostring","tonumber","type","pcall","require","setmetatable","getmetatable","select","unpack","next","rawget","rawset","char","format","byte","sub","len","find","gsub","insert","remove","concat","task","wait","spawn","delay","tick","warn","error","coroutine","os"],
+luau: ["and","break","do","else","elseif","end","false","for","function","goto","if","in","local","nil","not","or","repeat","return","then","true","until","while","self","print","string","table","math","pairs","ipairs","tostring","tonumber","type","pcall","require","select","next","typeof","game","workspace","script","Instance","Vector3","Vector2","CFrame","Color3","UDim2","UDim","Enum","BrickColor","Players","LocalPlayer","Character","Humanoid","FindFirstChild","WaitForChild","Health","number","string","boolean","any","nil","table","function","task","wait","spawn","delay","tick","warn","error","coroutine","os"],
+cpp: ["int","float","double","char","bool","void","long","short","unsigned","signed","const","static","struct","class","public","private","protected","virtual","return","if","else","for","while","do","switch","case","break","continue","default","new","delete","this","namespace","using","include","iostream","string","vector","map","cout","cin","endl","std","main","true","false","nullptr","auto","template","typename","sizeof","try","catch","throw"],
+csharp: ["int","float","double","char","bool","void","long","short","string","const","static","class","struct","public","private","protected","internal","virtual","override","return","if","else","for","foreach","while","do","switch","case","break","continue","default","new","this","namespace","using","System","Console","WriteLine","ReadLine","main","Main","Program","true","false","null","var","try","catch","throw","get","set"],
+python: ["def","class","return","if","elif","else","for","while","break","continue","pass","import","from","as","with","try","except","finally","raise","lambda","yield","global","nonlocal","in","is","not","and","or","True","False","None","self","print","len","range","str","int","float","list","dict","set","tuple","open","input","type","isinstance","super","main","chr","ord","bytes","fromhex","decode","join"]
+};
+
+const LANGCFG = {
+lua:{line:["--"],block:[["--[[","]]"]],str:['"',"'"],longstr:[["[[","]]"]],numHex:true},
+luau:{line:["--"],block:[["--[[","]]"]],str:['"',"'"],longstr:[["[[","]]"]],numHex:true},
+cpp:{line:["//"],block:[["/*","*/"]],str:['"'],charlit:["'"],numHex:true},
+csharp:{line:["//"],block:[["/*","*/"]],str:['"'],charlit:["'"],numHex:true},
+python:{line:["#"],block:[],str:['"',"'"],longstr:[["'''","'''"],['"""','"""']],numHex:true}
+};
+
+/* ---------- 토크나이저: comment/string/char/code 로 분리 ---------- */
+function tokenize(src, lang){
+  const cfg = LANGCFG[lang];
+  const toks = [];
+  let i=0, buf="";
+  const flush=()=>{ if(buf){toks.push({t:'code',v:buf}); buf="";} };
+  while(i<src.length){
+    let matched=false;
+    for(const [s,e] of (cfg.block||[])){
+      if(src.startsWith(s,i)){ flush(); let j=src.indexOf(e,i+s.length); if(j<0)j=src.length; else j+=e.length;
+        toks.push({t:'comment',v:src.slice(i,j)}); i=j; matched=true; break; }
+    }
+    if(matched) continue;
+    for(const l of cfg.line){
+      if(src.startsWith(l,i)){ flush(); let j=src.indexOf("\n",i); if(j<0)j=src.length;
+        toks.push({t:'comment',v:src.slice(i,j)}); i=j; matched=true; break; }
+    }
+    if(matched) continue;
+    for(const [s,e] of (cfg.longstr||[])){
+      if(src.startsWith(s,i)){ flush(); let j=src.indexOf(e,i+s.length); if(j<0)j=src.length; else j+=e.length;
+        toks.push({t:'longstr',v:src.slice(i,j),qs:s,qe:e}); i=j; matched=true; break; }
+    }
+    if(matched) continue;
+    if(cfg.str.includes(src[i])){
+      const q=src[i]; let j=i+1; let v=q;
+      while(j<src.length){ v+=src[j]; if(src[j]==='\\'){ j++; if(j<src.length){v+=src[j]; j++;} continue;} if(src[j]===q){ j++; break;} j++; }
+      flush(); toks.push({t:'string',v, q}); i=j; continue;
+    }
+    if(cfg.charlit && cfg.charlit.includes(src[i])){
+      const q=src[i]; let j=i+1; let v=q;
+      while(j<src.length){ v+=src[j]; if(src[j]==='\\'){ j++; if(j<src.length){v+=src[j]; j++;} continue;} if(src[j]===q){ j++; break;} j++; }
+      flush(); toks.push({t:'char',v}); i=j; continue;
+    }
+    buf+=src[i]; i++;
+  }
+  flush();
+  return toks;
+}
+
+/* ---------- 선언된 이름만 수집 (외부 전역/미등록 API 보호) ---------- */
+function collectDeclared(text, lang){
+  const names = new Set();
+  const add = s=>{ s.split(",").forEach(x=>{ x=x.trim().split(/[:=]/)[0].trim(); if(/^[A-Za-z_]\w*$/.test(x)) names.add(x); }); };
+  let m;
+  if(lang==='lua'||lang==='luau'){
+    const localRe=/\blocal\b(?!\s+function)\s+([A-Za-z_][\w]*(?:\s*,\s*[A-Za-z_][\w]*)*)/g;
+    while((m=localRe.exec(text))) add(m[1]);
+    const fnRe=/\bfunction\s+([A-Za-z_][\w.:]*)\s*\(([^)]*)\)/g;
+    while((m=fnRe.exec(text))){ if(!/[.:]/.test(m[1])) names.add(m[1]); add(m[2]); }
+    const forRe=/\bfor\s+([A-Za-z_][\w]*(?:\s*,\s*[A-Za-z_][\w]*)*)\s+(?:in|=)/g;
+    while((m=forRe.exec(text))) add(m[1]);
+  } else if(lang==='python'){
+    const defRe=/\bdef\s+([A-Za-z_]\w*)\s*\(([^)]*)\)/g;
+    while((m=defRe.exec(text))){ names.add(m[1]); add(m[2]); }
+    const asgRe=/(?:^|[\n;])[ \t]*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=(?!=)/g;
+    while((m=asgRe.exec(text))) add(m[1]);
+    const forRe=/\bfor\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s+in\b/g;
+    while((m=forRe.exec(text))) add(m[1]);
+    const classRe=/\bclass\s+([A-Za-z_]\w*)/g;
+    while((m=classRe.exec(text))) names.add(m[1]);
+  } else { // cpp, csharp
+    const typeKw="(?:int|float|double|bool|char|long|short|unsigned|string|var|auto|byte|decimal)";
+    const declRe=new RegExp("\\b"+typeKw+"\\b\\s*[\\[\\]]*\\s+([A-Za-z_]\\w*)\\s*(?:[=,;)]|$)","g");
+    while((m=declRe.exec(text))) names.add(m[1]);
+    const fnRe=/\b([A-Za-z_]\w*)\s*\(([^)]*)\)\s*\{/g;
+    while((m=fnRe.exec(text))){ names.add(m[1]);
+      m[2].split(",").forEach(p=>{ const w=p.trim().split(/\s+/); const n=(w[w.length-1]||"").replace(/[^A-Za-z0-9_]/g,""); if(/^[A-Za-z_]\w*$/.test(n)) names.add(n); });
+    }
+    const classRe=/\b(?:class|struct)\s+([A-Za-z_]\w*)/g;
+    while((m=classRe.exec(text))) names.add(m[1]);
+  }
+  return names;
+}
+
+/* ---------- 식별자 추출/치환 ---------- */
+function makeNameGen(level){
+  let n=0;
+  if(level==='low') return ()=>{ n++; return "_0x"+n.toString(16).padStart(4,'0'); };
+  const chars=['I','l','1'];
+  return ()=>{ n++; let x=n; let s="";
+    // n을 3진법으로 전개해 글자를 뽑으므로 서로 다른 n은 항상 서로 다른 이름이 됨
+    for(let k=0;k<6;k++){ s+=chars[x%3]; x=Math.floor(x/3); }
+    // 식별자는 숫자로 시작할 수 없으므로(1=숫자 취급 방지) 항상 '_' 접두어를 붙임
+    return "_"+s; };
+}
+
+function obfuscateIdentifiers(toks, lang, level){
+  const kw = new Set(KEYWORDS[lang]);
+  const codeOnly = toks.filter(t=>t.t==='code').map(t=>t.v).join("\n");
+  const declared = collectDeclared(codeOnly, lang);
+  const map = {};
+  const gen = makeNameGen(level);
+  const idRe = /[A-Za-z_][A-Za-z0-9_]*/g;
+  for(const tk of toks){
+    if(tk.t!=='code') continue;
+    let m; idRe.lastIndex=0;
+    while((m=idRe.exec(tk.v))){
+      const name=m[0], idx=m.index;
+      const prev = tk.v[idx-1];
+      if(prev==='.'||prev===':') continue;
+      if(kw.has(name)) continue;
+      if(!declared.has(name)) continue; // 선언부가 확인된 이름만 치환 (외부 전역/API 보호)
+      if(/^[0-9]/.test(name)) continue;
+      if(!(name in map)) map[name]=gen();
+    }
+  }
+  for(const tk of toks){
+    if(tk.t!=='code') continue;
+    tk.v = tk.v.replace(idRe, (name, idx, full)=>{
+      const prev = full[idx-1];
+      if(prev==='.'||prev===':') return name;
+      if(name in map) return map[name];
+      return name;
+    });
+  }
+  return map;
+}
+
+/* ---------- 문자열 인코딩 (문자코드 배열 / XOR / Base64) ---------- */
+function strToUtf8Bytes(s){ return Array.from(unescape(encodeURIComponent(s))).map(c=>c.charCodeAt(0)); }
+function bytesToBase64(bytes){ return btoa(bytes.map(b=>String.fromCharCode(b)).join('')); }
+
+function encodeStrings(toks, lang, decoderName, method, xorKey){
+  let used=false;
+  for(const tk of toks){
+    if(tk.t!=='string') continue;
+    const q=tk.v[0];
+    let inner = tk.v.slice(1,-1);
+    inner = inner.replace(/\\n/g,"\n").replace(/\\t/g,"\t").replace(/\\"/g,'"').replace(/\\'/g,"'").replace(/\\\\/g,"\\");
+    const bytes = strToUtf8Bytes(inner);
+    used=true;
+    let arg;
+    if(method==='base64'){
+      const b64 = bytesToBase64(bytes);
+      arg = lang==='python' ? '"'+b64+'"' : (lang==='csharp' ? '"'+b64+'"' : '"'+b64+'"');
+    } else if(method==='xor'){
+      const xored = bytes.map(b=>b^xorKey);
+      if(lang==='csharp') arg = "new int[]{"+xored.join(",")+"},"+xorKey;
+      else if(lang==='python') arg = "["+xored.join(",")+"],"+xorKey;
+      else arg = "{"+xored.join(",")+"},"+xorKey; // lua/luau/cpp
+    } else { // charcode
+      if(lang==='csharp') arg = "new int[]{"+bytes.join(",")+"}";
+      else if(lang==='python') arg = "["+bytes.join(",")+"]";
+      else arg = "{"+bytes.join(",")+"}";
+    }
+    tk.v = decoderName+"("+arg+")"; tk.t='code';
+  }
+  return used;
+}
+
+/* ---------- 숫자 상수 치환 (중간 이상) ---------- */
+function encodeNumbers(toks){
+  const numRe = /\b([0-9]+)\b/g;
+  let used=false;
+  for(const tk of toks){
+    if(tk.t!=='code') continue;
+    tk.v = tk.v.replace(numRe, (full, d, idx, str)=>{
+      // 식별자 뒤의 숫자(예: var2)는 건드리지 않음
+      const prev = str[idx-1];
+      if(prev && /[A-Za-z_0-9]/.test(prev)) return full;
+      const n = parseInt(d,10);
+      if(n<2) return full;
+      used=true;
+      const off = (n % 37) + 3;
+      const a = n + off;
+      return "(0x"+a.toString(16)+" - "+off+")";
+    });
+  }
+  return used;
+}
+
+/* ---------- 디코더 헬퍼 / 더미 코드 ---------- */
+function decoderSnippet(lang, name, method){
+  if(lang==='lua'||lang==='luau'){
+    if(method==='xor')
+      return `local function _x(a,b) local r,p=0,1 while a>0 or b>0 do local da,db=a%2,b%2 if da~=db then r=r+p end a=(a-da)/2 b=(b-db)/2 p=p*2 end return r end\nlocal function ${name}(t,k) local s="" for i=1,#t do s=s..string.char(_x(t[i],k)) end return s end\n`;
+    if(method==='base64')
+      return `local _b64="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"\nlocal function ${name}(data)\n  data=string.gsub(data,'[^'.._b64..'=]','')\n  return (data:gsub('.',function(x) if x=='=' then return '' end local r,f='',(_b64:find(x)-1) for i=6,1,-1 do r=r..(f%2^i-f%2^(i-1)>0 and '1' or '0') end return r end):gsub('%d%d%d?%d?%d?%d?%d?%d?',function(x) if #x~=8 then return '' end local c=0 for i=1,8 do c=c+(x:sub(i,i)=='1' and 2^(8-i) or 0) end return string.char(c) end))\nend\n`;
+    return `local function ${name}(t) local s="" for i=1,#t do s=s..string.char(t[i]) end return s end\n`;
+  }
+  if(lang==='cpp'){
+    if(method==='xor')
+      return `static std::string ${name}(std::initializer_list<int> _c,int _k){ std::string _s; for(int _x:_c) _s+=(char)(_x^_k); return _s; }\n`;
+    if(method==='base64')
+      return `#include <vector>\nstatic std::string ${name}(const std::string& in){ static const std::string b="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; std::vector<int> T(256,-1); for(int i=0;i<64;i++) T[(unsigned char)b[i]]=i; std::string out; int val=0,valb=-8; for(unsigned char c:in){ if(T[c]==-1) break; val=(val<<6)+T[c]; valb+=6; if(valb>=0){ out.push_back((char)((val>>valb)&0xFF)); valb-=8; } } return out; }\n`;
+    return `static std::string ${name}(std::initializer_list<int> _c){ std::string _s; for(int _x:_c) _s+=(char)_x; return _s; }\n`;
+  }
+  if(lang==='csharp'){
+    if(method==='xor')
+      return `static string ${name}(int[] _c,int _k){ var _s=""; foreach(var _x in _c) _s+=(char)(_x^_k); return _s; }\n`;
+    if(method==='base64')
+      return `static string ${name}(string _s64){ return System.Text.Encoding.UTF8.GetString(System.Convert.FromBase64String(_s64)); }\n`;
+    return `static string ${name}(int[] _c){ var _s=""; foreach(var _x in _c) _s+=(char)_x; return _s; }\n`;
+  }
+  if(lang==='python'){
+    if(method==='xor')
+      return `def ${name}(_c,_k):\n    return "".join(chr(_x ^ _k) for _x in _c)\n`;
+    if(method==='base64')
+      return `import base64\ndef ${name}(_s):\n    return base64.b64decode(_s).decode("utf-8")\n`;
+    return `def ${name}(_c):\n    return "".join(chr(_x) for _x in _c)\n`;
+  }
+  return "";
+}
+
+function opaquePredicateSnippet(lang, dummyName){
+  if(lang==='lua'||lang==='luau')
+    return `local ${dummyName} = (3*7+1) % 2\nif (${dummyName}*0 + 1) == 1 then\n  local ${dummyName}_x = ${dummyName}*2 -- opaque predicate, 항상 true\nend\n`;
+  if(lang==='cpp')
+    return `static int ${dummyName} = (3*7+1) % 2;\nvoid ${dummyName}_fn(){ if((${dummyName}*0+1)==1){ volatile int ${dummyName}_x = ${dummyName}*2; (void)${dummyName}_x; } }\n`;
+  if(lang==='csharp')
+    return `static int ${dummyName} = (3*7+1) % 2;\nstatic void ${dummyName}_Fn(){ if((${dummyName}*0+1)==1){ int ${dummyName}_x = ${dummyName}*2; } }\n`;
+  if(lang==='python')
+    return `${dummyName} = (3*7+1) % 2\nif (${dummyName}*0 + 1) == 1:\n    ${dummyName}_x = ${dummyName}*2  # opaque predicate\n`;
+  return "";
+}
+
+function randSuffix(){ return Math.random().toString(36).slice(2,7); }
+
+/* ---------- 난독화 결과 상단 워터마크 ---------- */
+const ASCII_ART = String.raw` ________  ________  ________ ___  ___  ________  ________  ________  _________  ________  ________     
+|\   __  \|\   __  \|\  _____\\  \|\  \|\   ____\|\   ____\|\   __  \|\___   ___\\   __  \|\   __  \    
+\ \  \|\  \ \  \|\ /\ \  \__/\ \  \\\  \ \  \___|\ \  \___|\ \  \|\  \|___ \  \_\ \  \|\  \ \  \|\  \   
+ \ \  \\\  \ \   __  \ \   __\\ \  \\\  \ \_____  \ \  \    \ \   __  \   \ \  \ \ \  \\\  \ \   _  _\  
+  \ \  \\\  \ \  \|\  \ \  \_| \ \  \\\  \|____|\  \ \  \____\ \  \ \  \   \ \  \ \ \  \\\  \ \  \\  \| 
+   \ \_______\ \_______\ \__\   \ \_______\____\_\  \ \_______\ \__\ \__\   \ \__\ \ \_______\ \__\\ _\ 
+    \|_______|\|_______|\|__|    \|_______|\_________\|_______|\|__|\|__|    \|__|  \|_______|\|__|\|__|
+                                          \|_________|                                                  `;
+
+function watermarkComment(lang){
+  const lines = ASCII_ART.split("\n");
+  if(lang==='lua'||lang==='luau') return "--[[\n"+lines.join("\n")+"\n]]\n\n";
+  if(lang==='cpp'||lang==='csharp') return "/*\n"+lines.join("\n")+"\n*/\n\n";
+  if(lang==='python') return lines.map(l=>"# "+l).join("\n")+"\n\n";
+  return "";
+}
+
+/* ---------- 메인 파이프라인 ---------- */
+function obfuscate(src, lang, level, encMethod){
+  const applied=[];
+  let toks = tokenize(src, lang);
+
+  // 1. 주석 제거 (줄바꿈/들여쓰기 보존 - comment 토큰을 빈 문자열로, 줄바꿈 comment는 개행만 남김)
+  toks = toks.filter(tk=>{
+    if(tk.t==='comment'){
+      return false; // 완전 제거. 라인 주석은 어차피 개행 전까지만 캡처되어 코드 사이 개행 보존됨
+    }
+    return true;
+  });
+  applied.push("주석 제거");
+
+  // 2. 식별자 치환
+  const idMap = obfuscateIdentifiers(toks, lang, level);
+  applied.push("식별자 난독화");
+
+  // 3. 문자열 인코딩
+  const decoderName = "_d"+randSuffix();
+  const xorKey = Math.floor(Math.random()*200)+13;
+  const usedStr = encodeStrings(toks, lang, decoderName, encMethod, xorKey);
+  if(usedStr) applied.push("문자열 인코딩 ("+({charcode:"문자 코드 배열",xor:"XOR 키",base64:"Base64"})[encMethod]+")");
+
+  // 4. 숫자 상수 치환 (중간/높음)
+  if(level==='mid'||level==='high'){
+    const usedNum = encodeNumbers(toks);
+    if(usedNum) applied.push("숫자 상수 치환");
+  }
+
+  let out = toks.map(t=>t.v).join("");
+
+  // 헤더에 디코더 삽입
+  if(usedStr){
+    if(lang==='cpp'){
+      // #include 뒤에 삽입
+      const lines = out.split("\n");
+      let idx=0;
+      for(let k=0;k<lines.length;k++){ if(lines[k].startsWith("#include")) idx=k+1; }
+      lines.splice(idx,0, decoderSnippet(lang, decoderName, encMethod));
+      out = lines.join("\n");
+    } else if(lang==='csharp'){
+      const m = out.indexOf("{");
+      // 클래스 내부 최상단에 삽입 (간단히 첫 '{' 다음)
+      out = out.slice(0,m+1) + "\n" + decoderSnippet(lang, decoderName, encMethod) + out.slice(m+1);
+    } else {
+      out = decoderSnippet(lang, decoderName, encMethod) + out;
+    }
+  }
+
+  // 5. 제어 흐름/더미 코드 삽입 (높음)
+  if(level==='high'){
+    const dummyName="_cf"+randSuffix();
+    const snip = opaquePredicateSnippet(lang, dummyName);
+    if(lang==='cpp'){
+      const lines = out.split("\n");
+      let idx=0;
+      for(let k=0;k<lines.length;k++){ if(lines[k].startsWith("#include")||lines[k].startsWith("static std::string")) idx=k+1; }
+      lines.splice(idx,0, snip);
+      out = lines.join("\n");
+    } else if(lang==='csharp'){
+      const m = out.indexOf("{");
+      out = out.slice(0,m+1) + "\n" + snip + out.slice(m+1);
+    } else {
+      out = snip + out;
+    }
+    applied.push("제어 흐름 교란 / 더미 코드 삽입");
+  }
+
+  out = watermarkComment(lang) + out;
+  applied.push("워터마크 삽입");
+
+  return {code: out, applied, map: idMap};
+}
+
+/* ---------- UI 연결 ---------- */
+const $ = id=>document.getElementById(id);
+const byteSize = s => new Blob([s]).size;
+const fmtSize = b => b<1024 ? b+" B" : (b/1024).toFixed(2)+" KB";
+
+$('sampleBtn').onclick = ()=>{
+  const lang = $('lang').value;
+  $('input').value = SAMPLES[lang];
+  updateInSize();
+};
+
+function updateInSize(){
+  $('inSize').textContent = fmtSize(byteSize($('input').value));
+}
+$('input').addEventListener('input', updateInSize);
+
+let lastMap=null, lastLang=null;
+function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function renderDiff(originalSrc, outCode){
+  const origSet = new Set(originalSrc.split("\n").map(l=>l.trim()).filter(l=>l!==""));
+  return outCode.split("\n").map(l=>{
+    const t = l.trim();
+    const cls = (t===""||origSet.has(t)) ? "" : "ln-changed";
+    return '<span class="'+cls+'">'+escapeHtml(l)+'</span>\n';
+  }).join("");
+}
+
+$('runBtn').onclick = ()=>{
+  const lang = $('lang').value;
+  const level = $('level').value;
+  const encMethod = $('encMethod').value;
+  const src = $('input').value;
+  if(!src.trim()){ $('output').textContent="// 입력 코드가 없습니다."; lastMap=null; return; }
+  const {code, applied, map} = obfuscate(src, lang, level, encMethod);
+  lastMap = map; lastLang = lang;
+  if($('diffToggle').checked){ $('output').innerHTML = renderDiff(src, code); }
+  else { $('output').textContent = code; }
+  const inB = byteSize(src), outB = byteSize(code);
+  $('inSize').textContent = fmtSize(inB);
+  $('outSize').textContent = fmtSize(outB);
+  const diff = outB - inB;
+  $('sizeDiff').textContent = fmtSize(inB)+" → "+fmtSize(outB)+" ("+(diff>=0?"+":"")+diff+" B)";
+  $('techniques').innerHTML = applied.map(a=>'<span class="tag">'+a+'</span>').join("");
+};
+
+$('copyBtn').onclick = async ()=>{
+  const txt = $('output').textContent;
+  if(!txt) return;
+  try{ await navigator.clipboard.writeText(txt); const b=$('copyBtn'); const old=b.textContent; b.textContent="복사됨!"; setTimeout(()=>b.textContent=old,1200); }
+  catch(e){ alert("복사 실패: 수동으로 선택 후 복사해주세요."); }
+};
+
+const EXT = {lua:'lua',luau:'lua',cpp:'cpp',csharp:'cs',python:'py'};
+$('downloadBtn').onclick = ()=>{
+  const txt = $('output').textContent;
+  if(!txt) return;
+  const lang = $('lang').value;
+  const blob = new Blob([txt], {type:'text/plain'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = "obfuscated."+EXT[lang];
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+$('mapBtn').onclick = ()=>{
+  if(!lastMap || Object.keys(lastMap).length===0){ alert("먼저 난독화를 실행해주세요 (치환된 식별자가 없습니다)."); return; }
+  const blob = new Blob([JSON.stringify(lastMap, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = "mapping-"+lastLang+".json";
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+// 초기 샘플 로드
+$('input').value = SAMPLES.lua;
+updateInSize();
+</script>
+</body>
+</html>
